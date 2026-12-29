@@ -1,10 +1,24 @@
-# 😀 sumo-wrestler
+# sumo-wrestler
 
 A LEGO sumo robot for a blue-tape ring. An overhead camera on a laptop tracks
 both robots and sends the match state over MQTT to the Arduino UNO Q, which
 reads its own sensors and runs a behavior tree. A LEGO motor flips the
 opponent on contact. When the robot is pushed out, it stops and the laptop
 plays a sad song.
+
+## Demo
+
+**Match day** (2x speed)
+
+https://github.com/user-attachments/assets/69e8fe3d-99cc-45d5-bc30-0b4f7dc397ee
+
+**Full system: overhead tracker and live match state** (2x speed)
+
+https://github.com/user-attachments/assets/6bc22581-db99-4472-9554-49d06bf0a332
+
+**Tracker view: chasing the opponent**
+
+https://github.com/user-attachments/assets/4d705115-60bc-44f2-8a6b-8c15f6f78061
 
 ## Layout
 
