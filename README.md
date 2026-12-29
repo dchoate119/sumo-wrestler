@@ -1,10 +1,8 @@
 # sumo-wrestler
 
-A LEGO sumo robot for a blue-tape ring. An overhead camera on a laptop tracks
-both robots and sends the match state over MQTT to the Arduino UNO Q, which
-reads its own sensors and runs a behavior tree. A LEGO motor flips the
-opponent on contact. When the robot is pushed out, it stops and the laptop
-plays a sad song.
+**A fully autonomous sumo robot.** Once the match starts, the robot finds and chases its opponent using overhead tracking, detects contact with an ultrasonic sensor, then flips the opponent while pushing it out of the ring.
+
+An overhead camera tracks both robots, while a behavior tree on board an Arduino UNO Q acts as the brain.
 
 ## Demo
 
@@ -12,13 +10,38 @@ plays a sad song.
 
 ![Sumo match](docs/battle.gif)
 
-**Full system: overhead tracker and live match state** (2x speed)
+**Full system: overhead tracker and match state (without flipper attached)** (2x speed)
 
 https://github.com/user-attachments/assets/6bc22581-db99-4472-9554-49d06bf0a332
 
-**Tracker view: chasing the opponent**
+**Tracker view: chasing the opponent (with flipper attached)**
 
 https://github.com/user-attachments/assets/69e8fe3d-99cc-45d5-bc30-0b4f7dc397ee
+
+## How it works
+
+![System diagram](docs/system.png)
+
+1. **See**: the laptop tracks both robots and sends positions at ~30 Hz.
+2. **Decide**: the UNO Q adds ultrasonic reading and runs behavior tree at 20 Hz.
+3. **Act**: the UNO Q drives the wheels and triggers LEGO flipper.
+
+### Behavior tree
+
+![tree](docs/tree_layout.png)
+
+The first behavior whose condition is true runs.
+
+| | Behavior | When | What it does |
+|---|---|---|---|
+| 1 | **Lost** | pushed out of the ring | stops, and the laptop plays a sad song |
+| 2 | **Idle** | match not started, or no vision data for 0.3 s | stops |
+| 3 | **Teleop** | someone is using the optional manual override | follows the operator, but won't drive out of the ring |
+| 4 | **Edge escape** | within 20 cm of the edge and facing it | drives toward the center until 40 cm from the edge |
+| 5 | **Flip** | ultrasonic reads under 18 cm, 1.5 s since last flip | fires the flipper and keeps pushing |
+| 6 | **Attack** | opponent within 40 cm and 15° of straight ahead | drives at it at full speed |
+| 7 | **Chase** | opponent seen | turns and drives toward it |
+| 8 | **Search** | nothing else applies | spins in place |
 
 ## Layout
 
@@ -43,41 +66,15 @@ docs/              screenshots
 
 ## Vision system
 
-An iPhone (via DroidCam) looks down at the ring. Everything is measured in
-**floor cm**: the anchor tag's corner is the origin, x runs along its top edge
-and y along its side edge.
+An iPhone (via DroidCam) looks down at the ring. Positions are in cm on the
+floor, measured from the anchor tag's corner.
 
-- **Floor tags** (tag36h11, IDs 21–24, 16 cm) lie on the floor around the ring.
-  Every frame, the visible floor tags give a fresh image → floor mapping (a
-  homography), so a bumped camera doesn't break tracking.
-- **Our robot** has tag 20 on top, which gives its position and heading.
-- **The ring** is found once, at calibration: blue pixels in a top-down view
-  are cleaned up into the tape loop, and the hole inside it is the ring's inner
-  edge, saved as a polygon. The color range starts from `ring_hsv` in
-  `config.yaml`; clicking the tape resamples it. Our tape is a dull blue, so
-  the config range is wide (`[[95, 20, 20], [125, 255, 255]]`).
-- **The opponent** needs no tag. Inside the ring, the rug color is fit as a
-  smooth gradient (robots are dropped from the fit as outliers). Anything far
-  from it, minus floor tags and a circle around our robot, is an object, and
-  the biggest blob is the opponent. Known issue: a dark spot on the floor can
-  win over the opponent.
-
-### Setup
-
-```
-pip install -r laptop/requirements.txt
-python laptop/make_tags.py      # print tags.pdf at 100% scale
-python laptop/view_tags.py      # check the camera sees every tag
-```
-
-### Tracker view (synthetic test)
-
-| Approaching the edge | Pushed out |
-|---|---|
-| ![inside](docs/track_inside.png) | ![out](docs/track_out.png) |
-
-Magenta = ring inner edge, green = floor tags, orange = our tag and heading,
-red cross = opponent.
+- **Floor tags** (AprilTags 21–24) map the image to the floor every frame, so a
+  bumped camera doesn't break tracking.
+- **Our robot** has tag 20 on top for position and heading.
+- **The ring** is found once, at calibration, from the blue tape.
+- **The opponent** needs no tag: it's the biggest object in the ring that isn't
+  the floor or our robot.
 
 ### MQTT state
 
@@ -113,45 +110,6 @@ Bearings are degrees in [-180, 180), 0 = straight ahead.
 
 When `track.py` quits, it sends one last message with `seen` and `opp_seen` false.
 
-## System
-
-```
-laptop: track.py ──state──►  UNO Q Python: behavior tree ──Bridge──► UNO Q sketch: drive motors,
-laptop: teleop ─────teleop───►      │                                   ultrasonic, accelerometer
-laptop: lego_bridge.py ◄──flip──────┘
-        └── BLE ──► LEGO Education double motor (flipper)
-```
-
-- **Laptop** publishes the match state and teleop commands. It never decides
-  anything. `lego_bridge.py` relays flip commands to the LEGO motor over BLE
-  (the `legoeducation` library needs Python 3.14 + Bluetooth, which the board's
-  container lacks).
-- **UNO Q Python** merges MQTT state with board sensors and ticks the behavior
-  tree. The tree outputs `drive(l, r)` and an optional flip.
-- **UNO Q sketch** drives the two motors (from door-to-door), reads the
-  HC-SR04 (5V, Trig D9, Echo D10) and the accelerometer (from ping-pong), and
-  stops the motors if no `drive` call arrives for 200 ms.
-
-### Behavior tree
-
-![tree](docs/tree_layout.png)
-
-A selector ticked at 20 Hz: the first behavior whose conditions all pass runs.
-State older than 0.3 s (by arrival time) is stale and counts as idle. In
-priority order:
-
-1. **Lost**: `out` is true. Stop.
-2. **Idle**: `mode` isn't `auto`, or state is stale. Stop.
-3. **Teleop**: a teleop message arrived under 0.5 s ago. Drive the operator's
-   `l, r`, minus any forward motion toward the edge when within `EDGE_CM`
-   (edge guard). `flip` uses the flip cooldown.
-4. **Edge escape**: within `EDGE_CM` of the edge and facing it. Turn and drive
-   toward the center until `EDGE_CLEAR_CM` in.
-5. **Flip**: ultrasonic under `FLIP_CM` and cooldown passed. Publish `flip`.
-6. **Attack**: opponent within `ATTACK_DEG` and `ATTACK_CM`. Drive at it fast.
-7. **Chase**: opponent seen. Turn and drive toward it.
-8. **Search**: spin in place.
-
 ### MQTT topics
 
 All under `dchoate119/sumo/` on a local broker on the laptop.
@@ -166,42 +124,25 @@ All under `dchoate119/sumo/` on a local broker on the laptop.
 The teleop **hold** button publishes `{"l": 0, "r": 0}` while pressed, so the
 robot stands still under teleop instead of returning to auto.
 
-## To do
+## Run it
 
-**Laptop**
-- [x] Run mosquitto locally; point `track.py` and the UNO Q at it
-- [x] `lego_bridge.py`: connect to the double motor, run flips off the MQTT
-      thread, ignore flips while one is running
-- [x] `track.py`: keys to set `mode` (`idle` / `auto`), sent in every state message
-- [x] Sad song on `out`
-- [x] Calibrate the ring with the dull blue tape 
-- [x] Teleop publisher (keyboard): publish only while keys are held, plus a
-      hold button that publishes zeros
+Install requirements and create tags:
 
-**UNO Q sketch**
-- [x] `drive(l, r)` for both motors, with the 200 ms watchdog
-- [x] Ultrasonic and accelerometer reads exposed over the Bridge
+```
+pip install -r laptop/requirements.txt
+python laptop/make_tags.py      # print tags.pdf at 100% scale
+python laptop/view_tags.py      # check the camera sees every tag
+```
 
-**UNO Q Python**
-- [x] MQTT subscriber that fills the blackboard and stamps arrival time
-- [x] Behavior tree (7 behaviors above), outputting `drive` + `flip`
-- [x] `try/finally` around `App.run()` that sends `drive(0, 0)`
-- [x] Teleop pass-through with edge guard; active while teleop is < 0.5 s old
-
-**Tuning**
-- [x] Measure flip time (~1 s), set `FLIP_COOLDOWN_S` (1.5 s)
-- [x] Tune thresholds (`EDGE_CM`, `FLIP_CM`, `ATTACK_CM`, `ATTACK_DEG`) on the ring
-
-## During match
+For each match:
 
 1. Put the floor tags down (off the tape), then `python laptop/calibrate.py`:
-   `c` to capture, `m` to check the tape mask, `s` to save.
-2. Start the board app: `python3 tools/deploy.py sumo-wrestler` (from the
-   workspace root). Check `app list` shows it running, not another app.
+   `c` capture, `m` check the tape mask, `s` save.
+2. Start the board app (from the workspace root): `python3 tools/deploy.py sumo-wrestler`
 3. Terminal 1: `mosquitto -c laptop/mosquitto.conf -v`
 4. Terminal 2: rest the flipper arm down, then `python laptop/lego_bridge.py`
-   (`--test` flips on Enter, no MQTT).
-5. Terminal 3: `python laptop/track.py --mqtt --broker localhost`. Keys: space
+   (needs Python 3.14).
+5. Terminal 3: `python laptop/track.py --mqtt --broker localhost`. Space
    start/stop, `r` reset `out`, `o` opponent mask, `q` quit.
-6. Optional, terminal 4: `python laptop/teleop.py`. Teleop only drives while
-   `track.py` is in auto. WASD drive, Shift fast, Space hold, F flip.
+6. Optional, terminal 4: `python laptop/teleop.py`. WASD drive, Shift fast,
+   Space hold, F flip. Only works after the match is started.
