@@ -1,8 +1,8 @@
-# sumo-wrestler
+# Sumo-Wrestler
 
-**Fully autonomous sumo robot.** 
+**Fully autonomous sumo robot:** 
 
-Once the match starts, the robot finds and chases its opponent using overhead tracking, detects contact with an ultrasonic sensor, then flips the opponent while pushing out of the ring.
+At the start of the match, the robot finds and chases its opponent using overhead tracking, detects contact with an ultrasonic sensor, then flips the opponent while pushing out of the ring.
 
 An overhead camera tracks both robots, while a behavior tree on board an Arduino UNO Q acts as the brain.
 
