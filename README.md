@@ -10,7 +10,7 @@ plays a sad song.
 
 **Match day** (2x speed)
 
-https://github.com/user-attachments/assets/69e8fe3d-99cc-45d5-bc30-0b4f7dc397ee
+![Sumo match](docs/battle.gif)
 
 **Full system: overhead tracker and live match state** (2x speed)
 
