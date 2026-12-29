@@ -18,7 +18,7 @@ https://github.com/user-attachments/assets/6bc22581-db99-4472-9554-49d06bf0a332
 
 **Tracker view: chasing the opponent**
 
-https://github.com/user-attachments/assets/4d705115-60bc-44f2-8a6b-8c15f6f78061
+https://github.com/user-attachments/assets/69e8fe3d-99cc-45d5-bc30-0b4f7dc397ee
 
 ## Layout
 
